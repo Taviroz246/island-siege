@@ -41,7 +41,14 @@ canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block;touch
 .pick.on{background:#3f6a3a;border-color:#9fe07a}
 .pick b{font-size:12px}
 .pick canvas{width:36px;height:36px;flex:none}
-#toast{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:#0a1224dd;padding:6px 10px;border-radius:8px;font-size:12px;pointer-events:none;opacity:0;transition:opacity .3s;white-space:nowrap;z-index:4}
+#tut{display:none;position:absolute;left:8px;right:8px;top:8px;background:#fff8e6;color:#2a1a08;border:3px solid #2a1a08;border-radius:10px;padding:8px 10px;font-size:13px;z-index:4;box-shadow:0 4px 0 #0a1224}
+#tut .row{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}
+#tut button{padding:4px 10px;font-size:12px}
+#tut .k{font-size:11px;opacity:.6}
+.glow{animation:glow 1s infinite;position:relative;z-index:3}
+@keyframes glow{50%{box-shadow:0 0 0 3px #fff,0 0 14px 4px #f2c14e}}
+#hud button.ic{padding:6px 7px}
+#toast{position:absolute;top:42%;left:50%;transform:translateX(-50%);background:#0a1224dd;padding:6px 10px;border-radius:8px;font-size:12px;pointer-events:none;opacity:0;transition:opacity .3s;white-space:nowrap;z-index:4}
 .tag{display:inline-block;padding:0 4px;border-radius:3px;font-size:10px;margin-left:3px}
 .tT{background:#c9a26b;color:#2a1a08}.tM{background:#9b7be0;color:#fff}.tA{background:#7ec4f0;color:#0a1224}
 </style>
@@ -53,12 +60,14 @@ canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block;touch
     <span class="st">🪙<span id="coins">0</span></span>
     <span class="st">🌊<span id="wave">0</span>/20</span>
     <span class="sp"></span>
+    <button class="sec ic" id="snd">🔊</button><button class="sec ic" id="help">❓</button>
     <button class="sec" id="speed">1x</button>
     <button id="next">Start ▶</button>
   </div>
   <div id="wrap">
     <canvas id="cv" width="360" height="552"></canvas>
     <div id="toast"></div>
+    <div id="tut"></div>
     <div id="panel"></div>
     <div class="screen" id="menu">
       <h1>ISLAND SIEGE</h1>
@@ -108,7 +117,33 @@ const $=id=>document.getElementById(id);
 const cv=$('cv'), cx=cv.getContext('2d');
 let audio=null;
 function snd(f,d,type='square',v=.05,slide=0){try{if(!audio)audio=new (window.AudioContext||window.webkitAudioContext)();const o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=f;if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,f*slide),audio.currentTime+d);g.gain.value=v;g.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+d);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+d)}catch(e){}}
-let sndT=0;function sfx(k){const now=performance.now();if(k==='shot'){if(now-sndT<60)return;sndT=now;snd(700,.05,'square',.02,.5)}else if(k==='boom')snd(120,.25,'sawtooth',.05,.3);else if(k==='zap')snd(1200,.12,'sawtooth',.03,.2);else if(k==='hurt')snd(180,.3,'square',.08,.5);else if(k==='build')snd(500,.12,'triangle',.08,1.6);else if(k==='wave'){snd(392,.15,'triangle',.07);setTimeout(()=>snd(523,.25,'triangle',.07),130)}else if(k==='coin')snd(988,.08,'square',.02,1.3)}
+let sndMode=0;try{sndMode=+localStorage.getItem('is_snd')||0}catch(e){}
+// ---------- music ----------
+const MEL=[69,72,76,72,74,76,72,69, 72,0,69,72,77,76,74,72, 76,0,79,76,74,72,74,76, 74,71,67,71,74,0,79,0];
+const ROOTS=[45,41,48,43],CH=[[0,3,7],[0,4,7],[0,4,7],[0,4,7]];
+let mTimer=null,mNext=0,mStep=0,mBus=null,noiseBuf=null;
+const mf=m=>440*Math.pow(2,(m-69)/12);
+function tone(f,t,d,type,v){const o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(mBus);o.start(t);o.stop(t+d+.02)}
+function noise(t,d,v,hp){const s=audio.createBufferSource();s.buffer=noiseBuf;const f=audio.createBiquadFilter();f.type='highpass';f.frequency.value=hp;const g=audio.createGain();g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);s.connect(f);f.connect(g);g.connect(mBus);s.start(t);s.stop(t+d+.02)}
+function kick(t){const o=audio.createOscillator(),g=audio.createGain();o.frequency.setValueAtTime(140,t);o.frequency.exponentialRampToValueAtTime(40,t+.15);g.gain.setValueAtTime(.35,t);g.gain.exponentialRampToValueAtTime(.0001,t+.18);o.connect(g);g.connect(mBus);o.start(t);o.stop(t+.2)}
+function musicStep(i,t,battle,dur){
+ const bar=Math.floor(i/16)%4,st=i%16,root=ROOTS[bar],ch=CH[bar];
+ if(st%4===0)tone(mf(root),t,dur*3,'triangle',.22);
+ if(battle&&(st===6||st===14))tone(mf(root+12),t,dur,'triangle',.15);
+ if(!battle&&st%2===0)tone(mf(root+24+ch[(st/2)%3]),t,dur*1.6,'sine',.05);
+ if(battle&&st%2===1)tone(mf(root+24+ch[((st-1)/2)%3]),t,dur*.8,'square',.025);
+ if(st%2===0){const m=MEL[bar*8+st/2];if(m)tone(mf(m),t,dur*(battle?1.7:2.6),battle?'square':'triangle',battle?.05:.07)}
+ if(battle){if(st===0||st===8||st===10)kick(t);if(st===4||st===12)noise(t,.12,.18,1200);if(st%2===1)noise(t,.03,.06,7000)}
+}
+function musicTick(){if(!audio)return;const battle=!!(G&&G.waveActive&&!G.over);const boss=battle&&(G.wave===10||G.wave===20);const dur=60/(boss?148:battle?132:100)/4;
+ while(mNext<audio.currentTime+.25){if(sndMode===0)musicStep(mStep,mNext,battle,dur);mNext+=dur;mStep++}}
+function musicStart(){try{if(!audio)audio=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();
+ if(!mBus){mBus=audio.createGain();mBus.gain.value=.5;mBus.connect(audio.destination);noiseBuf=audio.createBuffer(1,audio.sampleRate*.3,audio.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+ if(!mTimer){mNext=audio.currentTime+.1;mTimer=setInterval(musicTick,60)}}catch(e){}}
+function sndIcon(){$('snd').textContent=['🔊','🔈','🔇'][sndMode]}
+$('snd').onclick=()=>{sndMode=(sndMode+1)%3;try{localStorage.setItem('is_snd',sndMode)}catch(e){}sndIcon();toast(['Music + sound on','Music off, sound on','All sound off'][sndMode]);musicStart()};
+document.addEventListener('pointerdown',musicStart);
+let sndT=0;function sfx(k){if(sndMode===2)return;const now=performance.now();if(k==='shot'){if(now-sndT<60)return;sndT=now;snd(700,.05,'square',.02,.5)}else if(k==='boom')snd(120,.25,'sawtooth',.05,.3);else if(k==='zap')snd(1200,.12,'sawtooth',.03,.2);else if(k==='hurt')snd(180,.3,'square',.08,.5);else if(k==='build')snd(500,.12,'triangle',.08,1.6);else if(k==='wave'){snd(392,.15,'triangle',.07);setTimeout(()=>snd(523,.25,'triangle',.07),130)}else if(k==='coin')snd(988,.08,'square',.02,1.3)}
 // path
 const pathPts=WAY.map(([c,r])=>({x:c*T+12,y:r*T+12}));
 const segs=[];let pathLen=0;
@@ -141,7 +176,8 @@ function queueWave(n){
 function newGame(){
  G={hp:50,coins:150,wave:0,towers:[],enemies:[],shots:[],fx:[],queue:[],wt:0,waveActive:false,time:0,over:false,napalm:[]};
  sel=null;closePanel();buildBar();hud();
- toast('Tap a tower below, then tap grass to build',3500);
+ let seen=0;try{seen=+localStorage.getItem('is_tut')}catch(e){}
+ if(!seen)startTut();else toast('Tap a tower below, then tap grass to build',3000);
 }
 function stats(tw){
  const b=TOWERS[tw.k];const L=tw.lvl;let s={r:b.r,rate:b.rate,d:b.d,sp:b.sp||0,shots:1,burn:b.burn||0,slow:b.slow||0,chain:b.chain||0,push:b.push||0,buff:b.buff||0,rbuff:0,pierce:0,napalm:0,freeze:0,aoe:0};
@@ -256,10 +292,10 @@ function hit(p){
  G.fx.push({t:'spark',x:e.x,y:e.y,a:0,col:TOWERS[p.k].col,life:.15});
 }
 function endGame(win){
- G.over=true;closePanel();
+ G.over=true;closePanel();if(tutI>=0){tutI=-1;showTut()}
  const st=win?(G.hp>=45?3:G.hp>=25?2:1):0;
  let best=0;try{best=+localStorage.getItem('is_best_meadow')||0;if(st>best)localStorage.setItem('is_best_meadow',st)}catch(e){}
- if(win){snd(523,.2,'triangle',.08);setTimeout(()=>snd(659,.2,'triangle',.08),180);setTimeout(()=>snd(784,.4,'triangle',.08),360)}else snd(220,.6,'sawtooth',.06,.4);
+ if(sndMode<2&&win){snd(523,.2,'triangle',.08);setTimeout(()=>snd(659,.2,'triangle',.08),180);setTimeout(()=>snd(784,.4,'triangle',.08),360)}else if(sndMode<2)snd(220,.6,'sawtooth',.06,.4);
  const e=$('end');e.style.display='flex';
  e.innerHTML=`<h1>${win?'VICTORY!':'DEFEAT'}</h1><p style="font-size:30px">${win?'⭐'.repeat(st)+'☆'.repeat(3-st):'👑💥'}</p><p>${win?'The King is safe. Meadow Isle holds!':'The Raiders reached the King on wave '+G.wave+'.'}</p><p>${win?'King HP left: '+G.hp+'/50':'Try a different squad mix!'}</p><button id="again" style="font-size:16px;padding:10px 24px;margin-top:10px">Play again</button>`;
  $('again').onclick=()=>{e.style.display='none';showMenu()};
@@ -400,14 +436,36 @@ function showMenu(){
  let best=0;try{best=+localStorage.getItem('is_best_meadow')||0}catch(e){}
  $('best').textContent=best?'Best on Meadow Isle: '+'⭐'.repeat(best):'';
 }
+// ---------- tutorial ----------
+const TUT=[
+ {m:'👑 Welcome, commander! The Sky Raiders walk the dirt road toward your King at the bottom. Stop them before they reach him!',btn:1},
+ {m:'1️⃣ Tap a tower in the bar below to pick it.',el:'#bar',ok:()=>!!sel},
+ {m:'2️⃣ Now tap green grass next to the road to build it. You see its range before building.',ok:()=>G.towers.length>=1},
+ {m:'Nice! Build one more tower. Towers near corners of the road hit enemies for longer.',el:'#bar',ok:()=>G.towers.length>=2},
+ {m:'3️⃣ Tap Start ▶ to send wave 1. Each kill gives coins 🪙.',el:'#next',ok:()=>G.wave>=1},
+ {m:'4️⃣ Tap one of your towers to open it, then upgrade it. 4 upgrades to max, and the last one lets you choose 1 of 2 special paths!',ok:()=>!!panelT||G.towers.some(t=>t.lvl>1)},
+ {m:'✈️ Fliers ignore the road. Only towers with the AIR tag can hit them.\n🛡️ Armored enemies resist TECH; warded ones resist MAGIC. Mix your squad!',btn:1},
+ {m:'⏩ Tip: tap Next early for +10 bonus coins, and 1x/2x for speed. Survive 20 waves. Good luck! 👑',btn:1,last:1},
+];
+let tutI=-1;
+function startTut(){tutI=0;showTut()}
+function showTut(){document.querySelectorAll('.glow').forEach(e=>e.classList.remove('glow'));const el=$('tut');
+ if(tutI<0||tutI>=TUT.length){el.style.display='none';tutI=-1;try{localStorage.setItem('is_tut',1)}catch(e){}return}
+ const s=TUT[tutI];el.style.display='block';
+ el.innerHTML=`<div>${s.m.replace(/\n/g,'<br>')}</div><div class="row"><span class="k" style="flex:1;align-self:center">${tutI+1}/${TUT.length}</span>${s.last?'':'<button class="sec" id="tskip">Skip</button>'}${s.btn?`<button id="tnext">${s.last?"Let's go!":'Next'}</button>`:''}</div>`;
+ if(s.el)document.querySelector(s.el).classList.add('glow');
+ const n=$('tnext');if(n)n.onclick=()=>{tutI++;showTut()};const k=$('tskip');if(k)k.onclick=()=>{tutI=-1;showTut()};
+}
+function tutTick(){if(tutI<0)return;const s=TUT[tutI];if(s.ok&&s.ok()){tutI++;sfx('coin');showTut()}}
+$('help').onclick=()=>{if(!G||G.over){toast('Start a game first, then tap ❓');return}startTut()};
 $('go').onclick=()=>{$('menu').style.display='none';newGame()};
 // resize
 function fit(){const w=$('wrap');const s=Math.min(w.clientWidth/W,w.clientHeight/H);cv.style.width=Math.floor(W*s)+'px';cv.style.height=Math.floor(H*s)+'px'}
 window.addEventListener('resize',fit);
 // loop
 G={hp:50,coins:0,wave:0,towers:[],enemies:[],shots:[],fx:[],queue:[],napalm:[],over:true};
-function loop(ts){const dt=Math.min(.05,(ts-last)/1000||0);last=ts;if(G&&!G.over){for(let i=0;i<speed;i++)update(dt);hud()}draw();requestAnimationFrame(loop)}
-fit();showMenu();requestAnimationFrame(loop);
+function loop(ts){const dt=Math.min(.05,(ts-last)/1000||0);last=ts;if(G&&!G.over){for(let i=0;i<speed;i++)update(dt);hud();tutTick()}draw();requestAnimationFrame(loop)}
+fit();sndIcon();showMenu();requestAnimationFrame(loop);
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 window.__IS={get G(){return G},update,TOWERS,ENEMIES,stats,upCost};
 </script>
